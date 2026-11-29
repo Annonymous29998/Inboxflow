@@ -444,7 +444,7 @@ export async function sendCampaignEmailToRecipient(input: {
     await prisma.$transaction([
       prisma.campaignRecipient.update({
         where: { id: recipientId },
-        data: { status: 'FAILED', error: 'Contact not subscribed' },
+        data: { status: 'FAILED', error: 'Contact not subscribed', sentAt: new Date() },
       }),
       prisma.campaign.update({
         where: { id: campaignId },
@@ -459,7 +459,7 @@ export async function sendCampaignEmailToRecipient(input: {
     await prisma.$transaction([
       prisma.campaignRecipient.update({
         where: { id: recipientId },
-        data: { status: 'FAILED', error: recipientGuard.reason },
+        data: { status: 'FAILED', error: recipientGuard.reason, sentAt: new Date() },
       }),
       prisma.campaign.update({
         where: { id: campaignId },
@@ -704,6 +704,7 @@ export async function sendCampaignEmailToRecipient(input: {
         status,
         error: live.error || 'Send failed',
         smtpResponse: live.smtpResponse || live.error || null,
+        sentAt: new Date(),
         ...(bounced ? { bouncedAt: new Date() } : {}),
       },
     }),

@@ -100,12 +100,9 @@ export async function buildCampaignSendStatus(
     prisma.campaignRecipient.count({ where: { campaignId, status: 'BOUNCED' } }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'QUEUED' } }),
     prisma.campaignRecipient.count({ where: inboxDeliveredFilter(campaignId) }),
-    prisma.campaignRecipient.findMany({
-      where: {
-        campaignId,
-        status: { in: ['SENT', 'FAILED', 'BOUNCED', 'DELIVERED'] },
-      },
-      select: {
+    (async () => {
+      const cap = Math.max(20, Math.min(8_000, opts?.activityLimit ?? 120));
+      const select = {
         status: true,
         error: true,
         smtpResponse: true,
@@ -113,10 +110,25 @@ export async function buildCampaignSendStatus(
         bouncedAt: true,
         createdAt: true,
         contact: { select: { email: true } },
-      },
-      orderBy: [{ sentAt: 'desc' }, { createdAt: 'desc' }],
-      take: Math.max(20, Math.min(8_000, opts?.activityLimit ?? 120)),
-    }),
+      } as const;
+      // Failures often have no sentAt, so a "latest N" query of mixed rows drops them
+      // once thousands of successes are newer. Always keep every failure in the log.
+      const [ok, bad] = await Promise.all([
+        prisma.campaignRecipient.findMany({
+          where: { campaignId, status: { in: ['SENT', 'DELIVERED'] } },
+          select,
+          orderBy: [{ sentAt: 'desc' }, { createdAt: 'desc' }],
+          take: cap,
+        }),
+        prisma.campaignRecipient.findMany({
+          where: { campaignId, status: { in: ['FAILED', 'BOUNCED'] } },
+          select,
+          orderBy: [{ sentAt: 'desc' }, { createdAt: 'desc' }],
+          take: 8_000,
+        }),
+      ]);
+      return [...bad, ...ok];
+    })(),
     prisma.trackingEvent.findMany({
       where: { campaignId, type: 'OPENED' },
       include: { contact: { select: { email: true } } },

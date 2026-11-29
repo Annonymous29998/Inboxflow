@@ -708,6 +708,7 @@ export async function processEmailJob(data: EmailJobData) {
           where: { id: recipientId },
           data: {
             status: 'FAILED',
+            sentAt: new Date(),
             error: `Rate limited by recipient mail server after ${nextAttempt} slow-downs. ${result.error || ''}`.slice(
               0,
               500,
