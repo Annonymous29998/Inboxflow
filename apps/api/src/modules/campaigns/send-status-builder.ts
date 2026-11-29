@@ -179,7 +179,7 @@ export async function buildCampaignSendStatus(
         email: r.contact.email,
         status: 'FAILED' as const,
         error: r.error || 'Send failed',
-        at: r.sentAt?.toISOString() || r.createdAt.toISOString(),
+        at: r.sentAt?.toISOString() || '',
       };
     }
     if (r.status === 'BOUNCED') {
@@ -187,7 +187,7 @@ export async function buildCampaignSendStatus(
         email: r.contact.email,
         status: 'BOUNCED' as const,
         error: r.error || 'Rejected / bounced by provider',
-        at: r.bouncedAt?.toISOString() || r.sentAt?.toISOString() || r.createdAt.toISOString(),
+        at: r.bouncedAt?.toISOString() || r.sentAt?.toISOString() || '',
       };
     }
     return {
@@ -238,6 +238,19 @@ export async function buildCampaignSendStatus(
     ...aggregateEngagementRows(countableClicks, 'CLICKED', 40),
     ...liveEngagement,
   ].sort((a, b) => (a.at < b.at ? 1 : -1));
+  // A failure saved before it had a time must not sit in a block above every send.
+  // Place each one just after a send, spread through the log, then sort once.
+  const datedTimes = sendActivity.map((row) => row.at).filter(Boolean).sort();
+  const undated = sendActivity.filter((row) => !row.at && (row.status === 'FAILED' || row.status === 'BOUNCED'));
+  undated.forEach((row, index) => {
+    if (!datedTimes.length) {
+      row.at = new Date(Date.now() + index).toISOString();
+      return;
+    }
+    const slot = Math.min(datedTimes.length - 1, Math.floor(((index + 0.5) * datedTimes.length) / undated.length));
+    const base = Date.parse(datedTimes[slot] || '');
+    row.at = new Date((Number.isFinite(base) ? base : Date.now()) + 1 + index).toISOString();
+  });
   sendActivity.push(...liveEngagement);
   sendActivity.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 
