@@ -4,6 +4,7 @@ import { deliveredRecipientFilter, inboxDeliveredFilter, normalizeSentFailed } f
 import { filterCountableClicks, isCountableOpen } from '../../utils/tracking-bot-filter.js';
 import { countHumanClicks, countHumanOpens } from '../../services/tracking/recount.js';
 import { normalizeBatchSize } from '../../services/email/queue-settings.js';
+import { getCampaignsListStats } from '../../services/campaigns/live-stats.js';
 
 function asFiniteNumber(value: unknown, fallback: number | null): number | null {
   const n = Number(value);
@@ -255,7 +256,10 @@ export async function buildCampaignSendStatus(
   const batchNumber = asFiniteNumber(jobMeta.batchNumber, null);
   const queueBatchSize =
     normalizeBatchSize(asFiniteNumber(jobMeta.batchSize, null) ?? asFiniteNumber(qs.batchSize, 10));
-  const counts = normalizeSentFailed(sentCount, failedCount, campaign.totalRecipients);
+  const listed = (await getCampaignsListStats([campaignId])).get(campaignId);
+  const counts = listed
+    ? { sent: listed.sentCount, failed: listed.failedCount }
+    : normalizeSentFailed(sentCount, failedCount, campaign.totalRecipients);
 
   return {
     success: true,
@@ -268,10 +272,10 @@ export async function buildCampaignSendStatus(
     /** SMTP accept confirmed by ESP (or engagement). Not the same as sentCount. */
     deliveredCount,
     failedCount: counts.failed,
-    bouncedCount,
-    pendingCount,
-    openedCount: Math.max(humanOpened, openedPeople, campaign.openedCount || 0),
-    clickedCount: Math.max(humanClicked, clickedPeople, campaign.clickedCount || 0),
+    bouncedCount: listed?.bouncedCount ?? bouncedCount,
+    pendingCount: listed?.pendingCount ?? pendingCount,
+    openedCount: listed?.openedCount ?? Math.max(humanOpened, openedPeople, campaign.openedCount || 0),
+    clickedCount: listed?.clickedCount ?? Math.max(humanClicked, clickedPeople, campaign.clickedCount || 0),
     completedAt: campaign.completedAt,
     jobId: activeJob?.id ?? null,
     lastEmail:

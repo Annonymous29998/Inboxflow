@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { recipientLogDetail } from '@/lib/smtp-log-label';
+import { campaignProgressMeta } from '@/lib/campaign-progress';
 import { campaignSendService, type SendActivity, type SendStatus } from '@/services/campaign-send.service';
 import { isGeneratedSenderName, parseFromIdentities, senderListLabel, smtpService } from '@/services/smtp.service';
 import { templateHtmlToBlocks, templateService, type EmailTemplateSummary } from '@/services/template.service';
@@ -463,9 +464,15 @@ export function CampaignsPage() {
               <div className="meta">
                 {c.subject || 'No subject'}
                 {['SENT', 'SENDING', 'PAUSED'].includes(c.status)
-                  ? ` · ${counts.sent} sent · ${counts.failed} failed · ${counts.opened} opened`
-                  : ''}
-                {` · ${c.status}`}
+                  ? ` · ${campaignProgressMeta({
+                      sent: counts.sent,
+                      failed: counts.failed,
+                      opened: counts.opened,
+                      clicked: c.clickedCount,
+                      total: c.totalRecipients,
+                      status: c.status,
+                    })}`
+                  : ` · ${c.status}`}
               </div>
             </Link>
             <div className="camp-row-actions">

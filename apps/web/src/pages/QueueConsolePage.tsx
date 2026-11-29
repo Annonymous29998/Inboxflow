@@ -8,6 +8,7 @@ import { toast } from '@/stores/toast';
 import { cn } from '@/lib/utils';
 import { formatQueueHeartbeat, pauseSecondsRemaining } from '@/lib/queue-heartbeat';
 import { recipientLogDetail } from '@/lib/smtp-log-label';
+import { campaignProgressMeta } from '@/lib/campaign-progress';
 import { campaignSendService, type SendActivity, type SendStatus } from '@/services/campaign-send.service';
 import { SmtpHealthStrip } from '@/components/smtp/SmtpHealthStrip';
 import { smtpService, type SmtpProfile } from '@/services/smtp.service';
@@ -349,7 +350,14 @@ function QueueCampaignColumn({
           <strong>{row.name}</strong>
           <div className="meta">
             {live?.subject || row.subject || 'No subject'}
-            {` · ${finished}/${total} · ${isBatchPause ? 'BATCH PAUSE' : status}`}
+            {` · ${campaignProgressMeta({
+              sent,
+              failed,
+              opened,
+              clicked,
+              total,
+              status: isBatchPause ? 'BATCH PAUSE' : status,
+            })}`}
           </div>
         </button>
         <div className="camp-row-actions">
