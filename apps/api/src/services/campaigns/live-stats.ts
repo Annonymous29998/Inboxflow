@@ -58,7 +58,7 @@ export async function getCampaignLiveStats(
     deliveredCount: Math.max(sent, stored?.deliveredCount ?? 0),
     failedCount: failedNorm,
     pendingCount: pending,
-    openedCount: Math.max(stored?.openedCount ?? 0, openedPeople),
+    openedCount: Math.max(stored?.openedCount ?? 0, openedPeople, clickedPeople),
     clickedCount: Math.max(stored?.clickedCount ?? 0, clickedPeople),
     bouncedCount: bounced,
     totalRecipients,
@@ -144,7 +144,7 @@ export async function getCampaignsListStats(campaignIds: string[]): Promise<Map<
       failedCount: failed,
       pendingCount: counts.get(`${id}:QUEUED` as K) ?? 0,
       bouncedCount: liveBounced,
-      openedCount: Math.max(stored?.openedCount ?? 0, liveOpened),
+      openedCount: Math.max(stored?.openedCount ?? 0, liveOpened, liveClicked),
       clickedCount: Math.max(stored?.clickedCount ?? 0, liveClicked),
     });
   }

@@ -254,9 +254,16 @@ export async function applyRelayEventsLocal(
         data: { clickedAt: new Date(), status: 'CLICKED' },
       });
       if (updated.count > 0) {
+        const opened = await prisma.campaignRecipient.updateMany({
+          where: { campaignId: event.campaignId, contactId: event.contactId, openedAt: null },
+          data: { openedAt: new Date() },
+        });
         await prisma.campaign.update({
           where: { id: event.campaignId },
-          data: { clickedCount: { increment: updated.count } },
+          data: {
+            clickedCount: { increment: updated.count },
+            ...(opened.count > 0 ? { openedCount: { increment: opened.count } } : {}),
+          },
         });
         await prisma.trackingEvent.create({
           data: {
