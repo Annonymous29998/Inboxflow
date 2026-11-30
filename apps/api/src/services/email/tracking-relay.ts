@@ -239,6 +239,13 @@ export async function applyRelayEventsLocal(
           where: { id: event.campaignId },
           data: { openedCount: { increment: updated.count } },
         });
+        await prisma.trackingEvent.create({
+          data: {
+            type: 'OPENED',
+            campaignId: event.campaignId,
+            contactId: event.contactId,
+          },
+        });
         applied += updated.count;
       }
     } else if (event.type === 'CLICKED') {
@@ -250,6 +257,13 @@ export async function applyRelayEventsLocal(
         await prisma.campaign.update({
           where: { id: event.campaignId },
           data: { clickedCount: { increment: updated.count } },
+        });
+        await prisma.trackingEvent.create({
+          data: {
+            type: 'CLICKED',
+            campaignId: event.campaignId,
+            contactId: event.contactId,
+          },
         });
         applied += updated.count;
       }

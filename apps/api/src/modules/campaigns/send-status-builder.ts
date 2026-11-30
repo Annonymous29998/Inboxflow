@@ -299,8 +299,18 @@ export async function buildCampaignSendStatus(
     failedCount: counts.failed,
     bouncedCount: listed?.bouncedCount ?? bouncedCount,
     pendingCount: listed?.pendingCount ?? pendingCount,
-    openedCount: listed?.openedCount ?? Math.max(humanOpened, openedPeople, campaign.openedCount || 0),
-    clickedCount: listed?.clickedCount ?? Math.max(humanClicked, clickedPeople, campaign.clickedCount || 0),
+    openedCount: Math.max(
+      listed?.openedCount ?? 0,
+      humanOpened,
+      openedPeople,
+      campaign.openedCount || 0,
+    ),
+    clickedCount: Math.max(
+      listed?.clickedCount ?? 0,
+      humanClicked,
+      clickedPeople,
+      campaign.clickedCount || 0,
+    ),
     completedAt: campaign.completedAt,
     jobId: activeJob?.id ?? null,
     lastEmail:

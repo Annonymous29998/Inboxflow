@@ -22,11 +22,13 @@ export async function getCampaignLiveStats(
   campaignId: string,
   totalRecipients?: number,
 ): Promise<CampaignLiveStats> {
-  const [accepted, failed, pending, bounced, stored] = await Promise.all([
+  const [accepted, failed, pending, bounced, openedPeople, clickedPeople, stored] = await Promise.all([
     prisma.campaignRecipient.count({ where: acceptedRecipientFilter(campaignId) }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'FAILED' } }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'QUEUED' } }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'BOUNCED' } }),
+    prisma.campaignRecipient.count({ where: { campaignId, openedAt: { not: null } } }),
+    prisma.campaignRecipient.count({ where: { campaignId, clickedAt: { not: null } } }),
     prisma.campaign.findUnique({
       where: { id: campaignId },
       select: {
@@ -56,8 +58,8 @@ export async function getCampaignLiveStats(
     deliveredCount: Math.max(sent, stored?.deliveredCount ?? 0),
     failedCount: failedNorm,
     pendingCount: pending,
-    openedCount: stored?.openedCount ?? 0,
-    clickedCount: stored?.clickedCount ?? 0,
+    openedCount: Math.max(stored?.openedCount ?? 0, openedPeople),
+    clickedCount: Math.max(stored?.clickedCount ?? 0, clickedPeople),
     bouncedCount: bounced,
     totalRecipients,
   };
@@ -80,10 +82,20 @@ export async function getCampaignsListStats(campaignIds: string[]): Promise<Map<
 
   // Do not load every TrackingEvent here — that made campaign list refresh stall.
   // Unique opens/clicks on the list come from stored campaign counters (updated on send/results).
-  const [byStatus, storedRows] = await Promise.all([
+  const [byStatus, openedRows, clickedRows, storedRows] = await Promise.all([
     prisma.campaignRecipient.groupBy({
       by: ['campaignId', 'status'],
       where: { campaignId: { in: campaignIds } },
+      _count: { _all: true },
+    }),
+    prisma.campaignRecipient.groupBy({
+      by: ['campaignId'],
+      where: { campaignId: { in: campaignIds }, openedAt: { not: null } },
+      _count: { _all: true },
+    }),
+    prisma.campaignRecipient.groupBy({
+      by: ['campaignId'],
+      where: { campaignId: { in: campaignIds }, clickedAt: { not: null } },
       _count: { _all: true },
     }),
     prisma.campaign.findMany({
@@ -107,12 +119,16 @@ export async function getCampaignsListStats(campaignIds: string[]): Promise<Map<
     counts.set(`${r.campaignId}:${r.status}` as K, r._count._all);
   }
   const storedById = new Map(storedRows.map((c) => [c.id, c]));
+  const openedById = new Map(openedRows.map((r) => [r.campaignId, r._count._all]));
+  const clickedById = new Map(clickedRows.map((r) => [r.campaignId, r._count._all]));
   for (const id of campaignIds) {
     const stored = storedById.get(id);
     const liveSent = sumAcceptedFromCounts(counts, id);
     const liveFailed = counts.get(`${id}:FAILED` as K) ?? 0;
     const liveQueued = counts.get(`${id}:QUEUED` as K) ?? 0;
     const liveBounced = counts.get(`${id}:BOUNCED` as K) ?? 0;
+    const liveOpened = openedById.get(id) ?? 0;
+    const liveClicked = clickedById.get(id) ?? 0;
     const { sent, failed } = headlineSentFailed({
       liveSent,
       liveFailed,
@@ -128,8 +144,8 @@ export async function getCampaignsListStats(campaignIds: string[]): Promise<Map<
       failedCount: failed,
       pendingCount: counts.get(`${id}:QUEUED` as K) ?? 0,
       bouncedCount: liveBounced,
-      openedCount: stored?.openedCount ?? 0,
-      clickedCount: stored?.clickedCount ?? 0,
+      openedCount: Math.max(stored?.openedCount ?? 0, liveOpened),
+      clickedCount: Math.max(stored?.clickedCount ?? 0, liveClicked),
     });
   }
   return out;

@@ -57,23 +57,48 @@ export async function recountCampaignEngagement(campaignId: string) {
     if (e.contactId && !firstClick.has(e.contactId)) firstClick.set(e.contactId, e.createdAt);
   }
 
-  // Raw update so @updatedAt is not bumped — list sort stays stable when recount runs.
-  await prisma.$executeRaw`
-    UPDATE "Campaign"
-    SET "openedCount" = ${firstOpen.size}, "clickedCount" = ${firstClick.size}
-    WHERE id = ${campaignId}
-  `;
+  const [recipients, stored] = await Promise.all([
+    prisma.campaignRecipient.findMany({
+      where: { campaignId },
+      select: {
+        id: true,
+        contactId: true,
+        sentAt: true,
+        status: true,
+        deliveredAt: true,
+        openedAt: true,
+        clickedAt: true,
+      },
+    }),
+    prisma.campaign.findUnique({
+      where: { id: campaignId },
+      select: { openedCount: true, clickedCount: true },
+    }),
+  ]);
 
-  const recipients = await prisma.campaignRecipient.findMany({
-    where: { campaignId },
-    select: { id: true, contactId: true, sentAt: true, status: true, deliveredAt: true },
-  });
+  // Desktop opens land on recipient rows via the public-site relay. There may be
+  // no local TrackingEvent. Never wipe those people or drop the stored counters.
+  if (openEvents.length === 0 && clickEvents.length === 0) {
+    const opened = recipients.filter((r) => r.openedAt).length;
+    const clicked = recipients.filter((r) => r.clickedAt).length;
+    const openedCount = Math.max(stored?.openedCount ?? 0, opened);
+    const clickedCount = Math.max(stored?.clickedCount ?? 0, clicked);
+    await prisma.$executeRaw`
+      UPDATE "Campaign"
+      SET "openedCount" = ${openedCount}, "clickedCount" = ${clickedCount}
+      WHERE id = ${campaignId}
+    `;
+    return { openedCount, clickedCount, openEvents: 0, clickEvents: 0 };
+  }
 
+  let openedPeople = 0;
+  let clickedPeople = 0;
   for (const r of recipients) {
-    const openedAt = firstOpen.get(r.contactId) ?? null;
-    const clickedAt = firstClick.get(r.contactId) ?? null;
-    // Click without open still means they engaged — only after scanner filter.
+    const openedAt = firstOpen.get(r.contactId) ?? r.openedAt ?? null;
+    const clickedAt = firstClick.get(r.contactId) ?? r.clickedAt ?? null;
     const effectiveOpenedAt = openedAt || clickedAt;
+    if (effectiveOpenedAt) openedPeople += 1;
+    if (clickedAt) clickedPeople += 1;
     const wasDelivered =
       r.sentAt != null || ['SENT', 'DELIVERED', 'OPENED', 'CLICKED'].includes(r.status);
 
@@ -94,9 +119,17 @@ export async function recountCampaignEngagement(campaignId: string) {
     });
   }
 
+  const openedCount = Math.max(firstOpen.size, stored?.openedCount ?? 0, openedPeople);
+  const clickedCount = Math.max(firstClick.size, stored?.clickedCount ?? 0, clickedPeople);
+  await prisma.$executeRaw`
+    UPDATE "Campaign"
+    SET "openedCount" = ${openedCount}, "clickedCount" = ${clickedCount}
+    WHERE id = ${campaignId}
+  `;
+
   return {
-    openedCount: firstOpen.size,
-    clickedCount: firstClick.size,
+    openedCount,
+    clickedCount,
     openEvents: openEvents.length,
     clickEvents: clickEvents.length,
   };
