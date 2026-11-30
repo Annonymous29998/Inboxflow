@@ -83,6 +83,7 @@ export type RecipientGuardResult =
 export function emailLooksValid(email: string): boolean {
   const addr = String(email || '').trim().toLowerCase();
   if (!addr || addr.length > 254 || !EMAIL_RE.test(addr)) return false;
+  if (/\s/.test(addr) || /%[0-9a-f]{2}/i.test(addr)) return false;
   const domain = emailDomain(addr);
   return Boolean(domain && domain.includes('.') && domain.length >= 4);
 }

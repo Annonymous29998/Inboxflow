@@ -1,6 +1,7 @@
 import { prisma } from '../../config/prisma.js';
 import { dispatchCampaign, processEmailJob } from './queue.js';
 import { maybeFinalizeCampaignSend } from './campaign-finalize.js';
+import { emailLooksValid } from './recipient-guard.js';
 import { mergeOperatorPulse } from '../admin/operator-pulse.js';
 import { writeSystemLog } from '../system-log.js';
 import { cloudAuthorizationFor } from './desktop-cloud-auth.js';
@@ -83,10 +84,10 @@ async function claimNextQueued(campaignId: string) {
       },
     });
     if (!row) return null;
-    if (!row.contact?.email?.includes('@')) {
+    if (!emailLooksValid(row.contact?.email || '')) {
       await prisma.campaignRecipient.update({
         where: { id: row.id },
-        data: { status: 'FAILED', error: 'No email on contact', sentAt: new Date() },
+        data: { status: 'FAILED', error: 'Invalid email address', sentAt: new Date() },
       });
       await prisma.campaign.update({
         where: { id: campaignId },

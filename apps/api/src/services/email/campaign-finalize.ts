@@ -1,5 +1,6 @@
 import { prisma } from '../../config/prisma.js';
 import { acceptedRecipientFilter } from '../../modules/campaigns/recipient-stats.js';
+import { emailLooksValid } from './recipient-guard.js';
 import { pgmqSend } from '../queue/pgmq-client.js';
 import { usesInProcessSend } from '../../config/db-kind.js';
 
@@ -42,22 +43,18 @@ async function requeueOrphans(campaignId: string): Promise<void> {
   }
 }
 
-function hasSendAddress(email?: string | null): boolean {
-  return String(email || '').includes('@');
-}
-
-/** QUEUED rows with no address can never leave SMTP — mark them failed so the campaign can finish. */
+/** QUEUED rows that cannot leave SMTP — mark them failed so the campaign can finish. */
 export async function closeUnsendableQueued(campaignId: string): Promise<number> {
   const rows = await prisma.campaignRecipient.findMany({
     where: { campaignId, status: 'QUEUED' },
     select: { id: true, contact: { select: { email: true } } },
   });
-  const badIds = rows.filter((r) => !hasSendAddress(r.contact?.email)).map((r) => r.id);
+  const badIds = rows.filter((r) => !emailLooksValid(r.contact?.email || '')).map((r) => r.id);
   if (!badIds.length) return 0;
   await prisma.$transaction([
     prisma.campaignRecipient.updateMany({
       where: { id: { in: badIds } },
-      data: { status: 'FAILED', error: 'No email on contact', sentAt: new Date() },
+      data: { status: 'FAILED', error: 'Invalid email address', sentAt: new Date() },
     }),
     prisma.campaign.update({
       where: { id: campaignId },
