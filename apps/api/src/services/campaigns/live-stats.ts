@@ -1,7 +1,7 @@
 import { prisma } from '../../config/prisma.js';
 import {
   deliveredRecipientFilter,
-  normalizeSentFailed,
+  headlineSentFailed,
   sumDeliveredFromCounts,
 } from '../../modules/campaigns/recipient-stats.js';
 import { readLifetimeStats } from '../org-lifetime-stats.js';
@@ -41,14 +41,15 @@ export async function getCampaignLiveStats(
     }),
   ]);
 
-  const hasRows = accepted + failed + pending + bounced > 0;
-  const rawSent = hasRows ? accepted : stored?.sentCount ?? 0;
-  const rawFailed = Math.max(failed, stored?.failedCount ?? 0);
-  const { sent, failed: failedNorm } = normalizeSentFailed(
-    rawSent,
-    rawFailed,
-    stored?.totalRecipients ?? totalRecipients,
-  );
+  const { sent, failed: failedNorm } = headlineSentFailed({
+    liveSent: accepted,
+    liveFailed: failed,
+    liveQueued: pending,
+    liveBounced: bounced,
+    storedSent: stored?.sentCount ?? 0,
+    storedFailed: stored?.failedCount ?? 0,
+    totalRecipients: stored?.totalRecipients ?? totalRecipients,
+  });
 
   return {
     sentCount: sent,
@@ -112,12 +113,15 @@ export async function getCampaignsListStats(campaignIds: string[]): Promise<Map<
     const liveFailed = counts.get(`${id}:FAILED` as K) ?? 0;
     const liveQueued = counts.get(`${id}:QUEUED` as K) ?? 0;
     const liveBounced = counts.get(`${id}:BOUNCED` as K) ?? 0;
-    const hasRows = liveSent + liveFailed + liveQueued + liveBounced > 0;
-    const { sent, failed } = normalizeSentFailed(
-      hasRows ? liveSent : stored?.sentCount ?? 0,
-      Math.max(liveFailed, stored?.failedCount ?? 0),
-      stored?.totalRecipients,
-    );
+    const { sent, failed } = headlineSentFailed({
+      liveSent,
+      liveFailed,
+      liveQueued,
+      liveBounced,
+      storedSent: stored?.sentCount ?? 0,
+      storedFailed: stored?.failedCount ?? 0,
+      totalRecipients: stored?.totalRecipients,
+    });
     out.set(id, {
       sentCount: sent,
       deliveredCount: Math.max(sent, stored?.deliveredCount ?? 0),

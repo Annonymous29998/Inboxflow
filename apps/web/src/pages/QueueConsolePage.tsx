@@ -594,8 +594,15 @@ export function QueueConsolePage() {
   async function retryFailed(id: string) {
     setBusyId(id);
     try {
-      const data = await api.post<{ retried: number }>(`/api/campaigns/${id}/retry-failed`);
-      toast.success('Retrying failed', `${data.retried} recipient(s) re-queued`);
+      const data = await api.post<{ retried: number; status?: string }>(`/api/campaigns/${id}/retry-failed`);
+      if (!data.retried) {
+        toast.success(
+          data.status === 'SENT' ? 'Send complete' : 'No failed left',
+          data.status === 'SENT' ? 'Campaign marked sent' : 'Those addresses were already sent or retried',
+        );
+      } else {
+        toast.success('Retrying failed', `${data.retried} recipient(s) re-queued`);
+      }
       await load();
     } catch (err) {
       toast.error('Retry failed', err instanceof Error ? err.message : undefined);

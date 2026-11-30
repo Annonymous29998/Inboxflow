@@ -82,7 +82,18 @@ async function claimNextQueued(campaignId: string) {
         contact: { select: { email: true } },
       },
     });
-    if (!row?.contact?.email) return null;
+    if (!row) return null;
+    if (!row.contact?.email?.includes('@')) {
+      await prisma.campaignRecipient.update({
+        where: { id: row.id },
+        data: { status: 'FAILED', error: 'No email on contact', sentAt: new Date() },
+      });
+      await prisma.campaign.update({
+        where: { id: campaignId },
+        data: { failedCount: { increment: 1 } },
+      });
+      return { campaign, row, skip: true as const };
+    }
     claimedRecipients.add(row.id);
     return { campaign, row };
   });
@@ -98,12 +109,15 @@ async function drainQueuedLocally(campaignId: string) {
     for (;;) {
       const next = await claimNextQueued(campaignId);
       if (!next) return;
+      if ('skip' in next && next.skip) continue;
+      const to = next.row.contact?.email;
+      if (!to) continue;
       try {
         await processEmailJob({
           campaignId,
           recipientId: next.row.id,
           contactId: next.row.contactId,
-          to: next.row.contact.email,
+          to,
           providerId: next.campaign.providerId,
           organizationId: next.campaign.organizationId,
         });

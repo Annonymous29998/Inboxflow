@@ -42,6 +42,31 @@ async function requeueOrphans(campaignId: string): Promise<void> {
   }
 }
 
+function hasSendAddress(email?: string | null): boolean {
+  return String(email || '').includes('@');
+}
+
+/** QUEUED rows with no address can never leave SMTP — mark them failed so the campaign can finish. */
+export async function closeUnsendableQueued(campaignId: string): Promise<number> {
+  const rows = await prisma.campaignRecipient.findMany({
+    where: { campaignId, status: 'QUEUED' },
+    select: { id: true, contact: { select: { email: true } } },
+  });
+  const badIds = rows.filter((r) => !hasSendAddress(r.contact?.email)).map((r) => r.id);
+  if (!badIds.length) return 0;
+  await prisma.$transaction([
+    prisma.campaignRecipient.updateMany({
+      where: { id: { in: badIds } },
+      data: { status: 'FAILED', error: 'No email on contact', sentAt: new Date() },
+    }),
+    prisma.campaign.update({
+      where: { id: campaignId },
+      data: { failedCount: { increment: badIds.length } },
+    }),
+  ]);
+  return badIds.length;
+}
+
 /**
  * Flip SENDING → SENT (or FAILED) once nothing is left in QUEUED.
  * Must run after both successful and failed recipients — previously a failed
@@ -56,6 +81,8 @@ export async function maybeFinalizeCampaignSend(campaignId: string): Promise<'SE
     select: { status: true },
   });
   if (!campaign || campaign.status !== 'SENDING') return null;
+
+  await closeUnsendableQueued(campaignId);
 
   const [delivered, failed, pending, lastSent] = await Promise.all([
     prisma.campaignRecipient.count({ where: deliveredRecipientFilter(campaignId) }),

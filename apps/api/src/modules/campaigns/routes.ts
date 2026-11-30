@@ -22,7 +22,7 @@ import { campaignListPagePlan } from './campaign-list-order.js';
 import { buildCampaignSendStatus } from './send-status-builder.js';
 import { recountCampaignEngagement } from '../../services/tracking/recount.js';
 import { getCampaignsListStats } from '../../services/campaigns/live-stats.js';
-import { maybeFinalizeCampaignSend } from '../../services/email/campaign-finalize.js';
+import { closeUnsendableQueued, maybeFinalizeCampaignSend } from '../../services/email/campaign-finalize.js';
 import { normalizeBatchSize, withRecommendedPacing } from '../../services/email/queue-settings.js';
 import { emailDomain, parseSmtpFromIdentities } from '../../services/email/mail-headers.js';
 import { guardRecipientAddress, prefetchMxForDomains } from '../../services/email/recipient-guard.js';
@@ -428,6 +428,18 @@ export async function campaignRoutes(app: FastifyInstance) {
         },
       });
 
+      const sendingIds = campaigns.filter((c) => c.status === 'SENDING').map((c) => c.id);
+      if (sendingIds.length) {
+        await Promise.all(sendingIds.map((id) => maybeFinalizeCampaignSend(id)));
+      }
+      const flipped = sendingIds.length
+        ? await prisma.campaign.findMany({
+            where: { id: { in: sendingIds } },
+            select: { id: true, status: true },
+          })
+        : [];
+      const flippedById = new Map(flipped.map((c) => [c.id, c.status]));
+
       const allIds = campaigns.map((c) => c.id);
       const liveById = await getCampaignsListStats(allIds);
 
@@ -439,6 +451,7 @@ export async function campaignRoutes(app: FastifyInstance) {
           const failed = live?.failedCount ?? 0;
           return {
             ...c,
+            status: flippedById.get(c.id) ?? c.status,
             queueSettings: withRecommendedPacing(c.queueSettings),
             pending,
             sent,
@@ -1749,9 +1762,42 @@ export async function campaignRoutes(app: FastifyInstance) {
         where: { campaignId: id, status: 'FAILED' },
         data: { status: 'QUEUED', error: null, messageId: null, sentAt: null },
       });
+
+      if (reset.count === 0) {
+        await closeUnsendableQueued(id);
+        const flipped = await maybeFinalizeCampaignSend(id);
+        const current = await prisma.campaign.findFirst({
+          where: { id, organizationId: orgId },
+          select: { status: true, queueSettings: true, failedCount: true },
+        });
+        if (current?.status === 'SENDING') {
+          await enqueueCampaign(id);
+        } else if (campaign.failedCount > 0) {
+          await prisma.campaign.update({
+            where: { id },
+            data: { failedCount: 0 },
+          });
+        }
+        await writeSystemLog({
+          organizationId: orgId,
+          level: 'INFO',
+          category: 'queue',
+          message: `Retry found 0 failed recipients (${flipped || current?.status || campaign.status}): ${id}`,
+        });
+        return reply.send({
+          success: true,
+          status: flipped || current?.status || campaign.status,
+          retried: 0,
+          queueSettings: current?.queueSettings ?? campaign.queueSettings,
+        });
+      }
+
+      const remainingFailed = await prisma.campaignRecipient.count({
+        where: { campaignId: id, status: 'FAILED' },
+      });
       await prisma.campaign.update({
         where: { id },
-        data: { status: 'SENDING', completedAt: null },
+        data: { status: 'SENDING', completedAt: null, failedCount: remainingFailed },
       });
       await ensureCampaignSendJob({
         campaignId: id,

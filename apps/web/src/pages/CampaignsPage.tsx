@@ -308,9 +308,7 @@ function campaignListCounts(c: {
   totalRecipients?: number | null;
 }) {
   const failed = Math.max(0, Number(c.failedCount) || 0);
-  const total = Math.max(0, Number(c.totalRecipients) || 0);
-  let sent = Math.max(0, Number(c.sentCount) || 0);
-  if (failed > 0 && total > 0 && sent >= total) sent = Math.max(0, total - failed);
+  const sent = Math.max(0, Number(c.sentCount) || 0);
   return { sent, failed, opened: Math.max(0, Number(c.openedCount) || 0) };
 }
 

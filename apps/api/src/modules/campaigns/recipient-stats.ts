@@ -54,3 +54,26 @@ export function normalizeSentFailed(sent: number, failed: number, total?: number
   else if (f > 0 && t > 0 && s + f > t && s > t - f) s = Math.max(0, t - f);
   return { sent: s, failed: f };
 }
+
+/**
+ * Headline counts for Campaigns / Queue / send-status.
+ * When recipient rows exist, failed is the live FAILED count — not a leftover
+ * campaign.failedCount after those rows were retried or sent.
+ */
+export function headlineSentFailed(input: {
+  liveSent: number;
+  liveFailed: number;
+  liveQueued: number;
+  liveBounced: number;
+  storedSent: number;
+  storedFailed: number;
+  totalRecipients?: number | null;
+}): { sent: number; failed: number } {
+  const hasRows =
+    input.liveSent + input.liveFailed + input.liveQueued + input.liveBounced > 0;
+  return normalizeSentFailed(
+    hasRows ? input.liveSent : input.storedSent,
+    hasRows ? input.liveFailed : input.storedFailed,
+    input.totalRecipients,
+  );
+}
