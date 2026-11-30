@@ -1,5 +1,5 @@
 import { prisma } from '../../config/prisma.js';
-import { deliveredRecipientFilter } from '../../modules/campaigns/recipient-stats.js';
+import { acceptedRecipientFilter } from '../../modules/campaigns/recipient-stats.js';
 import { pgmqSend } from '../queue/pgmq-client.js';
 import { usesInProcessSend } from '../../config/db-kind.js';
 
@@ -84,9 +84,10 @@ export async function maybeFinalizeCampaignSend(campaignId: string): Promise<'SE
 
   await closeUnsendableQueued(campaignId);
 
-  const [delivered, failed, pending, lastSent] = await Promise.all([
-    prisma.campaignRecipient.count({ where: deliveredRecipientFilter(campaignId) }),
+  const [accepted, failed, bounced, pending, lastSent] = await Promise.all([
+    prisma.campaignRecipient.count({ where: acceptedRecipientFilter(campaignId) }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'FAILED' } }),
+    prisma.campaignRecipient.count({ where: { campaignId, status: 'BOUNCED' } }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'QUEUED' } }),
     prisma.campaignRecipient.findFirst({
       where: { campaignId, sentAt: { not: null } },
@@ -104,17 +105,18 @@ export async function maybeFinalizeCampaignSend(campaignId: string): Promise<'SE
     }
     return null;
   }
-  if (delivered + failed === 0) return null;
+  if (accepted + failed + bounced === 0) return null;
 
-  const nextStatus = failed > 0 && delivered === 0 ? 'FAILED' : 'SENT';
+  const nextStatus = failed > 0 && accepted === 0 && bounced === 0 ? 'FAILED' : 'SENT';
   const finishedAt = new Date();
 
   await prisma.campaign.update({
     where: { id: campaignId },
     data: {
       status: nextStatus,
-      sentCount: delivered,
+      sentCount: accepted,
       failedCount: failed,
+      bouncedCount: bounced,
       completedAt: finishedAt,
     },
   });
@@ -128,12 +130,13 @@ export async function maybeFinalizeCampaignSend(campaignId: string): Promise<'SE
       },
       data: {
         status: nextStatus === 'FAILED' ? 'FAILED' : 'COMPLETED',
-        processed: delivered + failed,
+        processed: accepted + failed + bounced,
         finishedAt,
         meta: {
           stage: 'finalized',
-          sent: delivered,
+          sent: accepted,
           failed,
+          bounced,
           pending: 0,
         },
       },

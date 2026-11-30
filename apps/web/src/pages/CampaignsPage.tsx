@@ -183,6 +183,7 @@ type Campaign = {
   clickedCount?: number;
   deliveredCount?: number;
   failedCount?: number;
+  bouncedCount?: number;
   totalRecipients?: number;
   sentAt?: string | null;
   utmCampaign?: string | null;
@@ -304,12 +305,14 @@ function campaignSendLive(status?: string | null, sendPhase?: string) {
 function campaignListCounts(c: {
   sentCount?: number | null;
   failedCount?: number | null;
+  bouncedCount?: number | null;
   openedCount?: number | null;
   totalRecipients?: number | null;
 }) {
   const failed = Math.max(0, Number(c.failedCount) || 0);
   const sent = Math.max(0, Number(c.sentCount) || 0);
-  return { sent, failed, opened: Math.max(0, Number(c.openedCount) || 0) };
+  const bounced = Math.max(0, Number(c.bouncedCount) || 0);
+  return { sent, failed, bounced, opened: Math.max(0, Number(c.openedCount) || 0) };
 }
 
 export function CampaignsPage() {
@@ -465,6 +468,7 @@ export function CampaignsPage() {
                   ? ` · ${campaignProgressMeta({
                       sent: counts.sent,
                       failed: counts.failed,
+                      bounced: counts.bounced,
                       opened: counts.opened,
                       clicked: c.clickedCount,
                       total: c.totalRecipients,

@@ -1,14 +1,19 @@
 import type { EventType, Prisma } from '@prisma/client';
 
-/**
- * Left our SMTP successfully at some point (may later bounce or engage).
- * Includes BOUNCED so progress/sent counts don't drop when ESP reports a rejection.
- */
-export const DELIVERED_RECIPIENT_STATUSES: EventType[] = [
+/** SMTP accepted — not FAILED, not BOUNCED. */
+export const ACCEPTED_RECIPIENT_STATUSES: EventType[] = [
   'SENT',
   'DELIVERED',
   'OPENED',
   'CLICKED',
+];
+
+/**
+ * Left our SMTP at some point (may later bounce or engage).
+ * Includes BOUNCED so a processed total does not drop when the provider rejects later.
+ */
+export const DELIVERED_RECIPIENT_STATUSES: EventType[] = [
+  ...ACCEPTED_RECIPIENT_STATUSES,
   'BOUNCED',
 ];
 
@@ -17,6 +22,10 @@ export const INBOX_DELIVERED_STATUSES: EventType[] = ['DELIVERED', 'OPENED', 'CL
 
 export function deliveredRecipientFilter(campaignId: string): Prisma.CampaignRecipientWhereInput {
   return { campaignId, status: { in: DELIVERED_RECIPIENT_STATUSES } };
+}
+
+export function acceptedRecipientFilter(campaignId: string): Prisma.CampaignRecipientWhereInput {
+  return { campaignId, status: { in: ACCEPTED_RECIPIENT_STATUSES } };
 }
 
 /** True delivery — not merely SMTP accept (SENT). */
@@ -42,6 +51,18 @@ export function sumDeliveredFromCounts(
   return sum;
 }
 
+/** Sum SMTP-accepted rows only (excludes FAILED and BOUNCED). */
+export function sumAcceptedFromCounts(
+  counts: Map<string, number>,
+  campaignId: string,
+): number {
+  let sum = 0;
+  for (const st of ACCEPTED_RECIPIENT_STATUSES) {
+    sum += counts.get(`${campaignId}:${st}`) ?? 0;
+  }
+  return sum;
+}
+
 /**
  * Sent = SMTP accepted. Failed is separate.
  * If a stale counter stored processed (sent+failed) as sentCount, peel failures off.
@@ -57,8 +78,9 @@ export function normalizeSentFailed(sent: number, failed: number, total?: number
 
 /**
  * Headline counts for Campaigns / Queue / send-status.
- * When recipient rows exist, failed is the live FAILED count — not a leftover
- * campaign.failedCount after those rows were retried or sent.
+ * Live recipient rows are the truth. Do not peel sent down to make room for a
+ * leftover campaign.failedCount, and do not keep showing failed after those
+ * rows already went out.
  */
 export function headlineSentFailed(input: {
   liveSent: number;
@@ -71,9 +93,11 @@ export function headlineSentFailed(input: {
 }): { sent: number; failed: number } {
   const hasRows =
     input.liveSent + input.liveFailed + input.liveQueued + input.liveBounced > 0;
-  return normalizeSentFailed(
-    hasRows ? input.liveSent : input.storedSent,
-    hasRows ? input.liveFailed : input.storedFailed,
-    input.totalRecipients,
-  );
+  if (hasRows) {
+    return {
+      sent: Math.max(0, Math.floor(Number(input.liveSent) || 0)),
+      failed: Math.max(0, Math.floor(Number(input.liveFailed) || 0)),
+    };
+  }
+  return normalizeSentFailed(input.storedSent, input.storedFailed, input.totalRecipients);
 }

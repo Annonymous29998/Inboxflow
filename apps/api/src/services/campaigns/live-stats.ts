@@ -1,8 +1,8 @@
 import { prisma } from '../../config/prisma.js';
 import {
-  deliveredRecipientFilter,
+  acceptedRecipientFilter,
   headlineSentFailed,
-  sumDeliveredFromCounts,
+  sumAcceptedFromCounts,
 } from '../../modules/campaigns/recipient-stats.js';
 import { readLifetimeStats } from '../org-lifetime-stats.js';
 
@@ -23,7 +23,7 @@ export async function getCampaignLiveStats(
   totalRecipients?: number,
 ): Promise<CampaignLiveStats> {
   const [accepted, failed, pending, bounced, stored] = await Promise.all([
-    prisma.campaignRecipient.count({ where: deliveredRecipientFilter(campaignId) }),
+    prisma.campaignRecipient.count({ where: acceptedRecipientFilter(campaignId) }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'FAILED' } }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'QUEUED' } }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'BOUNCED' } }),
@@ -58,7 +58,7 @@ export async function getCampaignLiveStats(
     pendingCount: pending,
     openedCount: stored?.openedCount ?? 0,
     clickedCount: stored?.clickedCount ?? 0,
-    bouncedCount: Math.max(bounced, stored?.bouncedCount ?? 0),
+    bouncedCount: bounced,
     totalRecipients,
   };
 }
@@ -109,7 +109,7 @@ export async function getCampaignsListStats(campaignIds: string[]): Promise<Map<
   const storedById = new Map(storedRows.map((c) => [c.id, c]));
   for (const id of campaignIds) {
     const stored = storedById.get(id);
-    const liveSent = sumDeliveredFromCounts(counts, id);
+    const liveSent = sumAcceptedFromCounts(counts, id);
     const liveFailed = counts.get(`${id}:FAILED` as K) ?? 0;
     const liveQueued = counts.get(`${id}:QUEUED` as K) ?? 0;
     const liveBounced = counts.get(`${id}:BOUNCED` as K) ?? 0;
@@ -127,7 +127,7 @@ export async function getCampaignsListStats(campaignIds: string[]): Promise<Map<
       deliveredCount: Math.max(sent, stored?.deliveredCount ?? 0),
       failedCount: failed,
       pendingCount: counts.get(`${id}:QUEUED` as K) ?? 0,
-      bouncedCount: Math.max(counts.get(`${id}:BOUNCED` as K) ?? 0, stored?.bouncedCount ?? 0),
+      bouncedCount: liveBounced,
       openedCount: stored?.openedCount ?? 0,
       clickedCount: stored?.clickedCount ?? 0,
     });

@@ -44,6 +44,20 @@ describe('headlineSentFailed', () => {
     ).toEqual({ sent: 7743, failed: 82 });
   });
 
+  it('does not peel live sent to make room for failed', () => {
+    expect(
+      headlineSentFailed({
+        liveSent: 7825,
+        liveFailed: 82,
+        liveQueued: 0,
+        liveBounced: 0,
+        storedSent: 7825,
+        storedFailed: 82,
+        totalRecipients: 7825,
+      }),
+    ).toEqual({ sent: 7825, failed: 82 });
+  });
+
   it('falls back to stored counters when there are no recipient rows', () => {
     expect(
       headlineSentFailed({

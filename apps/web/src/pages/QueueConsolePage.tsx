@@ -121,8 +121,13 @@ function QueueCampaignColumn({
   const pending = live?.pendingCount ?? row.pending ?? 0;
   const opened = live?.openedCount ?? row.opened ?? 0;
   const clicked = live?.clickedCount ?? row.clicked ?? 0;
-  const total = Math.max(live?.totalRecipients || 0, row.total || 0, sent + failed + pending, 1);
-  const finished = sent + failed;
+  const total = Math.max(
+    live?.totalRecipients || 0,
+    row.total || 0,
+    sent + failed + bounced + pending,
+    1,
+  );
+  const finished = sent + failed + bounced;
   const percent = Math.min(100, Math.round((finished / total) * 100));
   const problems = failed + bounced;
   const sendLogDefaultOpen = status === 'SENDING' || status === 'PAUSED' || finished < 20;
@@ -353,6 +358,7 @@ function QueueCampaignColumn({
             {` · ${campaignProgressMeta({
               sent,
               failed,
+              bounced,
               opened,
               clicked,
               total,
@@ -526,7 +532,10 @@ export function QueueConsolePage() {
                     total: Math.max(
                       r.total,
                       status.totalRecipients,
-                      status.sentCount + status.failedCount + status.pendingCount,
+                      status.sentCount +
+                        status.failedCount +
+                        (status.bouncedCount || 0) +
+                        status.pendingCount,
                     ),
                   }
                 : r,

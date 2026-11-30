@@ -17,7 +17,7 @@ import { analyzeCampaign } from '../deliverability/analyzer.js';
 import { scrubCampaignContent, findRemainingSpamPhrases, hardenOutboundMime, stripHtmlTags } from '../deliverability/spam-scrubber.js';
 import { ensureCampaignSendJob, upsertJobProgress } from '../jobs/progress.js';
 import { writeSystemLog } from '../../services/system-log.js';
-import { deliveredRecipientFilter, normalizeSentFailed } from './recipient-stats.js';
+import { acceptedRecipientFilter } from './recipient-stats.js';
 import { campaignListPagePlan } from './campaign-list-order.js';
 import { buildCampaignSendStatus } from './send-status-builder.js';
 import { recountCampaignEngagement } from '../../services/tracking/recount.js';
@@ -275,13 +275,12 @@ export async function campaignRoutes(app: FastifyInstance) {
           if (status === c.status) return c;
           return { ...c, status };
         }
-        const counts = normalizeSentFailed(live.sentCount, live.failedCount, c.totalRecipients);
         return {
           ...c,
           status,
-          sentCount: counts.sent,
-          deliveredCount: counts.sent,
-          failedCount: counts.failed,
+          sentCount: live.sentCount,
+          deliveredCount: live.deliveredCount,
+          failedCount: live.failedCount,
           pendingCount: live.pendingCount,
           bouncedCount: live.bouncedCount || c.bouncedCount,
           openedCount: live.openedCount,
@@ -458,7 +457,7 @@ export async function campaignRoutes(app: FastifyInstance) {
             failed,
             opened: live?.openedCount ?? c.openedCount ?? 0,
             clicked: live?.clickedCount ?? c.clickedCount ?? 0,
-            total: c.totalRecipients || pending + sent + failed,
+            total: Math.max(c.totalRecipients || 0, pending + sent + failed + (live?.bouncedCount ?? 0)),
           };
         }),
       );
@@ -1279,7 +1278,7 @@ export async function campaignRoutes(app: FastifyInstance) {
       if (!campaign) throw new AppError(404, 'Campaign not found');
 
       const [sentCount, failedCount, pendingCount] = await Promise.all([
-        prisma.campaignRecipient.count({ where: deliveredRecipientFilter(id) }),
+        prisma.campaignRecipient.count({ where: acceptedRecipientFilter(id) }),
         prisma.campaignRecipient.count({ where: { campaignId: id, status: 'FAILED' } }),
         prisma.campaignRecipient.count({
           where: { campaignId: id, status: 'QUEUED' },
@@ -1833,7 +1832,7 @@ export async function campaignRoutes(app: FastifyInstance) {
       if (!campaign) throw new AppError(404, 'Campaign not found');
 
       const [sent, failed, queued] = await Promise.all([
-        prisma.campaignRecipient.count({ where: deliveredRecipientFilter(id) }),
+        prisma.campaignRecipient.count({ where: acceptedRecipientFilter(id) }),
         prisma.campaignRecipient.count({ where: { campaignId: id, status: 'FAILED' } }),
         prisma.campaignRecipient.count({ where: { campaignId: id, status: 'QUEUED' } }),
       ]);

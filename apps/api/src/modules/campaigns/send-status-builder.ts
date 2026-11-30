@@ -1,6 +1,6 @@
 import { prisma } from '../../config/prisma.js';
 import { maybeFinalizeCampaignSend } from '../../services/email/campaign-finalize.js';
-import { deliveredRecipientFilter, inboxDeliveredFilter, normalizeSentFailed } from './recipient-stats.js';
+import { acceptedRecipientFilter, inboxDeliveredFilter } from './recipient-stats.js';
 import { filterCountableClicks, isCountableOpen } from '../../utils/tracking-bot-filter.js';
 import { countHumanClicks, countHumanOpens } from '../../services/tracking/recount.js';
 import { normalizeBatchSize } from '../../services/email/queue-settings.js';
@@ -95,7 +95,7 @@ export async function buildCampaignSendStatus(
     engagedRecipients,
     activeJob,
   ] = await Promise.all([
-    prisma.campaignRecipient.count({ where: deliveredRecipientFilter(campaignId) }),
+    prisma.campaignRecipient.count({ where: acceptedRecipientFilter(campaignId) }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'FAILED' } }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'BOUNCED' } }),
     prisma.campaignRecipient.count({ where: { campaignId, status: 'QUEUED' } }),
@@ -284,7 +284,7 @@ export async function buildCampaignSendStatus(
   const listed = (await getCampaignsListStats([campaignId])).get(campaignId);
   const counts = listed
     ? { sent: listed.sentCount, failed: listed.failedCount }
-    : normalizeSentFailed(sentCount, failedCount, campaign.totalRecipients);
+    : { sent: sentCount, failed: failedCount };
 
   return {
     success: true,
