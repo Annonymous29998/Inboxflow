@@ -94,6 +94,8 @@ export async function recountCampaignEngagement(campaignId: string) {
   let openedPeople = 0;
   let clickedPeople = 0;
   for (const r of recipients) {
+    const inEvents = firstOpen.has(r.contactId) || firstClick.has(r.contactId);
+    if (!inEvents && !r.openedAt && !r.clickedAt) continue;
     const openedAt = firstOpen.get(r.contactId) ?? r.openedAt ?? null;
     const clickedAt = firstClick.get(r.contactId) ?? r.clickedAt ?? null;
     const effectiveOpenedAt = openedAt || clickedAt;

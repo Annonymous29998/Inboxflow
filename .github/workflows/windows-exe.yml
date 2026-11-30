@@ -96,7 +96,7 @@ jobs:
             A failed address is a red line between the green sent lines, in the same log. Failures are not grouped above the sends.
             Campaigns and Queue use live recipient rows only. Sent is not reduced to make room for a leftover failed number. Failed that already went out do not stay on the line. An empty queue shows SENT.
             A leftover queued address that is not a real email (for example a %20 space on the address) is marked failed so the campaign can show SENT.
-            Opens and clicks on Campaigns and Queue are the people who opened or clicked, not a leftover 0 on the campaign row.
+            Opens and clicks on Campaigns and Queue are the people who opened or clicked, not a leftover 0 on the campaign row. The desktop replays opens already stored on the public site so a finished campaign does not stay at 0 opened.
             A letter is selected with its tick. Clearing the HTML source clears the preview.
             Preview steps through each person, fills their tags, and can send that one copy. A letter with no tags still sends as the imported HTML, including one-per-line spin.
             Installing over an older EXE keeps `%APPDATA%\Inbox Flow`.

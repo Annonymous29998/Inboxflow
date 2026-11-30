@@ -242,7 +242,8 @@ export async function workspacePulseRoutes(app: FastifyInstance) {
   app.get('/tracking-events', async (request, reply) => {
     try {
       const orgId = requireOrg(request.user.organizationId);
-      const events = await listRelayEvents(orgId);
+      const replay = String((request.query as { replay?: string }).replay || '') === '1';
+      const events = await listRelayEvents(orgId, { includeAcked: replay });
       return reply.send({ events });
     } catch (error) {
       return sendError(reply, error);

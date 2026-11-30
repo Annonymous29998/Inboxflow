@@ -119,26 +119,41 @@ export async function recordRelayEvent(input: {
   `;
 }
 
-export async function listRelayEvents(organizationId: string): Promise<RelayEvent[]> {
+export async function listRelayEvents(
+  organizationId: string,
+  opts?: { includeAcked?: boolean },
+): Promise<RelayEvent[]> {
   await ensureRelayTables();
-  const rows = await prisma.$queryRaw<
-    Array<{
-      id: string;
-      organizationId: string;
-      campaignId: string;
-      contactId: string;
-      email: string | null;
-      type: string;
-      url: string | null;
-      createdAt: Date;
-    }>
-  >`
-    SELECT "id", "organizationId", "campaignId", "contactId", "email", "type", "url", "createdAt"
-    FROM "TrackingRelayEvent"
-    WHERE "organizationId" = ${organizationId} AND "ackedAt" IS NULL
-    ORDER BY "createdAt" ASC
-    LIMIT 200
-  `;
+  const rows = opts?.includeAcked
+    ? await prisma.$queryRaw<RelayEventRow[]>`
+        SELECT "id", "organizationId", "campaignId", "contactId", "email", "type", "url", "createdAt"
+        FROM "TrackingRelayEvent"
+        WHERE "organizationId" = ${organizationId}
+        ORDER BY "createdAt" ASC
+        LIMIT 1000
+      `
+    : await prisma.$queryRaw<RelayEventRow[]>`
+        SELECT "id", "organizationId", "campaignId", "contactId", "email", "type", "url", "createdAt"
+        FROM "TrackingRelayEvent"
+        WHERE "organizationId" = ${organizationId} AND "ackedAt" IS NULL
+        ORDER BY "createdAt" ASC
+        LIMIT 200
+      `;
+  return mapRelayRows(rows);
+}
+
+type RelayEventRow = {
+  id: string;
+  organizationId: string;
+  campaignId: string;
+  contactId: string;
+  email: string | null;
+  type: string;
+  url: string | null;
+  createdAt: Date;
+};
+
+function mapRelayRows(rows: RelayEventRow[]): RelayEvent[] {
   return rows
     .filter((row) => row.type === 'OPENED' || row.type === 'CLICKED' || row.type === 'UNSUBSCRIBED')
     .map((row) => ({
