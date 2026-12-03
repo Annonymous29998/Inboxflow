@@ -37,6 +37,10 @@ let apiFailure = null;
 const apiLog = [];
 let proxyServer = null;
 let shuttingDown = false;
+let bootFinished = false;
+let localApiLaunch = null;
+let localApiEnsure = null;
+let localApiRestarts = 0;
 let appUrl = `http://localhost:${DEFAULT_LOCAL_PORT}`;
 let sleepBlockerId = null;
 
@@ -702,10 +706,20 @@ function startRemoteProxy(localPort, remoteBase, localWorkspaceOrigin) {
         }
         return;
       }
+      const localDown =
+        useLocal && (err.code === 'ECONNREFUSED' || err.code === 'ECONNRESET' || err.code === 'EPIPE');
+      if (localDown) {
+        void ensureLocalMailer()
+          .then(() => reloadMailerWindow())
+          .catch(() => undefined);
+        res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(localMailerRecoveryPage(localApiRestarts < 8));
+        return;
+      }
       res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end(
         `Inbox Flow proxy error: ${err.message}\n\n` +
-          `The Lightsail API may be busy or restarting. Wait a few seconds and retry.\n` +
+          `The account server did not answer. Wait a few seconds and retry.\n` +
           `Backend: ${remoteBase}`,
       );
     });
@@ -755,6 +769,45 @@ function startRemoteProxy(localPort, remoteBase, localWorkspaceOrigin) {
   });
 }
 
+function localMailerRecoveryPage(willRetry) {
+  const next = willRetry
+    ? '<p>Starting the mailer on this PC again…</p><script>setTimeout(function(){ location.reload(); }, 2000);</script>'
+    : '<p>Quit Inbox Flow from the taskbar, then open it again.</p>';
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Inbox Flow</title></head>
+<body style="margin:0;background:#0b0f14;color:#d7e0d7;font-family:Segoe UI,Consolas,monospace">
+<div style="max-width:520px;margin:48px auto;padding:0 20px">
+<h1 style="font-size:15px;letter-spacing:.08em;color:#7CFF9A;text-transform:uppercase">Inbox Flow</h1>
+<p>The mailer on this PC is not running.</p>
+${next}
+</div></body></html>`;
+}
+
+function reloadMailerWindow() {
+  if (!mailerWindow || mailerWindow.isDestroyed()) return;
+  const current = String(mailerWindow.webContents.getURL() || '');
+  if (current.startsWith('data:')) return;
+  mailerWindow.loadURL(browserStartUrl());
+}
+
+function ensureLocalMailer() {
+  if (shuttingDown) return Promise.reject(new Error('App shutting down'));
+  if (localApiEnsure) return localApiEnsure;
+  localApiEnsure = (async () => {
+    if (!localApiLaunch) throw new Error('Local mailer was not started');
+    if (!apiChild) {
+      if (localApiRestarts >= 8) throw new Error('Local mailer stopped');
+      localApiRestarts += 1;
+      startLocalApi(localApiLaunch.fileEnv, localApiLaunch.opts);
+    }
+    const port = Number(localApiLaunch.fileEnv.LOCAL_PORT || localApiLaunch.fileEnv.API_PORT || 3041);
+    await waitForUrl(`http://127.0.0.1:${port}/health`, 20000);
+    localApiRestarts = 0;
+  })().finally(() => {
+    localApiEnsure = null;
+  });
+  return localApiEnsure;
+}
+
 function startLocalApi(fileEnv, opts = {}) {
   const paths = resolvePaths();
   const hybrid = Boolean(opts.hybrid);
@@ -798,6 +851,10 @@ function startLocalApi(fileEnv, opts = {}) {
     NODE_PATH: [paths.nodeModules, process.env.NODE_PATH].filter(Boolean).join(path.delimiter),
   };
 
+  localApiLaunch = {
+    fileEnv: { ...fileEnv },
+    opts: { ...opts },
+  };
   apiFailure = null;
   apiLog.length = 0;
   const logPath = path.join(userDataDir(), 'api-startup.log');
@@ -806,12 +863,13 @@ function startLocalApi(fileEnv, opts = {}) {
   } catch {
     /* log file is optional */
   }
-  apiChild = spawn(findNodeBinary(), [paths.apiEntry], {
+  const child = spawn(findNodeBinary(), [paths.apiEntry], {
     cwd: paths.apiCwd,
     env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
+  apiChild = child;
   const pushLog = (buf) => {
     const text = String(buf);
     process.stdout.write(`[api] ${text}`);
@@ -826,15 +884,22 @@ function startLocalApi(fileEnv, opts = {}) {
       if (apiLog.length > 60) apiLog.shift();
     }
   };
-  apiChild.stdout?.on('data', pushLog);
-  apiChild.stderr?.on('data', pushLog);
-  apiChild.on('exit', (code, signal) => {
-    apiChild = null;
+  child.stdout?.on('data', pushLog);
+  child.stderr?.on('data', pushLog);
+  child.on('exit', (code, signal) => {
+    if (apiChild === child) apiChild = null;
     if (shuttingDown) return;
     const tail = apiLog.slice(-12).join('\n');
     apiFailure =
       `Local server exited (code ${code ?? 'n/a'}, signal ${signal ?? 'n/a'}).` +
       (tail ? `\n\n${tail}` : '');
+    if (!bootFinished || localApiRestarts >= 8) return;
+    setTimeout(() => {
+      if (shuttingDown || apiChild) return;
+      ensureLocalMailer()
+        .then(() => reloadMailerWindow())
+        .catch(() => undefined);
+    }, 400);
   });
   return origin;
 }
@@ -1181,6 +1246,7 @@ async function boot() {
     /* optional on hosts that ignore power blockers */
   }
 
+  bootFinished = true;
   createTray();
   setSplash({
     stage: firstRun ? 'Install complete' : 'Ready',
